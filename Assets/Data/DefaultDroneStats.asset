@@ -1,0 +1,41 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dd14bc179316ca0408bd03973889d6f3, type: 3}
+  m_Name: DefaultDroneStats
+  m_EditorClassIdentifier: Assembly-CSharp::DroneStats
+  maxSpeed: 14
+  acceleration: 28
+  braking: 20
+  turnRate: 120
+  tiltAngle: 15
+  airControl: 0.35
+  hoverHeight: 1.6
+  minHeight: 0.8
+  maxHeight: 2.8
+  heightChangeSpeed: 3.5
+  liftRange: 3.5
+  hoverStability: 18
+  hoverDamping: 6
+  startingBattery: 100
+  drainRate: 1
+  capsuleRefill: 20
+  lowBatteryLevel: 20
+  boostSpeedMultiplier: 1.65
+  boostDuration: 1.2
+  boostBatteryCost: 12
+  chronoBatteryDrain: 8
+  chronoMinToActivate: 10
+  ropeLength: 1.2
+  swingDamping: 4
+  pickupRadius: 2.2
+  baseMass: 1.5
+  bounciness: 0.25
