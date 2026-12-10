@@ -10,6 +10,7 @@ public class DroneController : MonoBehaviour
     [SerializeField] private LayerMask groundLayer;
 
     private Rigidbody rb;
+    private DroneCargoLink cargoLink;
     private float targetHoverHeight;
     private bool isGrounded;
     private bool isBoosting;
@@ -27,6 +28,8 @@ public class DroneController : MonoBehaviour
     private void Awake()
     {
         rb = GetComponent<Rigidbody>();
+        cargoLink = GetComponent<DroneCargoLink>();
+
         rb.mass = stats.baseMass;
         targetHoverHeight = stats.hoverHeight;
         currentBattery = stats.startingBattery;
@@ -52,15 +55,12 @@ public class DroneController : MonoBehaviour
         var kb = Keyboard.current;
         if (kb == null) return;
 
-        // Forward/back and turning input
         float forward = (kb.wKey.isPressed ? 1f : 0f) - (kb.sKey.isPressed ? 1f : 0f);
         float turn = (kb.dKey.isPressed ? 1f : 0f) - (kb.aKey.isPressed ? 1f : 0f);
         moveInput = new Vector2(turn, forward);
 
-        // Raise / lower hover height
         heightInput = (kb.spaceKey.isPressed ? 1f : 0f) - (kb.leftCtrlKey.isPressed ? 1f : 0f);
 
-        // Trigger boost
         if (kb.leftShiftKey.wasPressedThisFrame && !isBoosting)
         {
             TryActivateBoost();
@@ -97,36 +97,48 @@ public class DroneController : MonoBehaviour
 
     private void ApplyHover()
     {
-        // Cast ray straight down to check ground distance
+        CargoStats cargoStats = GetActiveCargoStats();
+
         if (Physics.Raycast(transform.position, Vector3.down, out RaycastHit hit, stats.liftRange, groundLayer))
         {
             isGrounded = true;
 
-            // Spring-damper hover calculation
-            float heightError = targetHoverHeight - hit.distance;
+            // Positive offset lowers the drone slightly under heavy load
+            float heightOffset = cargoStats != null ? cargoStats.hoverHeightOffset : 0f;
+            float effectiveHeight = Mathf.Max(0.4f, targetHoverHeight - heightOffset);
+
+            float heightError = effectiveHeight - hit.distance;
             float upwardVelocity = rb.linearVelocity.y;
             float liftForce = (heightError * stats.hoverStability) - (upwardVelocity * stats.hoverDamping);
 
-            // Counteract gravity while hovering
             rb.AddForce(Vector3.up * (liftForce - Physics.gravity.y), ForceMode.Acceleration);
         }
         else
         {
-            // Over a gap: lose lift and fall under normal gravity
             isGrounded = false;
+
+            // Optional extra downward pull when falling with heavy cargo
+            if (cargoStats != null && cargoStats.fallGravityMultiplier > 1f)
+            {
+                float extraGravity = Physics.gravity.y * (cargoStats.fallGravityMultiplier - 1f);
+                rb.AddForce(Vector3.up * extraGravity, ForceMode.Acceleration);
+            }
         }
     }
 
     private void ApplyMovement()
     {
-        float activeMaxSpeed = stats.maxSpeed * (isBoosting ? stats.boostSpeedMultiplier : 1f);
+        CargoStats cargoStats = GetActiveCargoStats();
+        float speedMult = cargoStats != null ? cargoStats.speedMultiplier : 1f;
+        float accelMult = cargoStats != null ? cargoStats.accelerationMultiplier : 1f;
+
+        float activeMaxSpeed = stats.maxSpeed * speedMult * (isBoosting ? stats.boostSpeedMultiplier : 1f);
         float controlFactor = isGrounded ? 1f : stats.airControl;
 
         Vector3 horizontalVel = new Vector3(rb.linearVelocity.x, 0f, rb.linearVelocity.z);
         Vector3 desiredVel = transform.forward * (moveInput.y * activeMaxSpeed);
 
-        // Use acceleration when moving, braking when releasing input
-        float rate = Mathf.Abs(moveInput.y) > 0.01f ? stats.acceleration : stats.braking;
+        float rate = Mathf.Abs(moveInput.y) > 0.01f ? (stats.acceleration * accelMult) : stats.braking;
         Vector3 newHorizontalVel = Vector3.MoveTowards(horizontalVel, desiredVel, rate * controlFactor * Time.fixedDeltaTime);
 
         rb.linearVelocity = new Vector3(newHorizontalVel.x, rb.linearVelocity.y, newHorizontalVel.z);
@@ -134,8 +146,11 @@ public class DroneController : MonoBehaviour
 
     private void ApplyTurning()
     {
+        CargoStats cargoStats = GetActiveCargoStats();
+        float turnMult = cargoStats != null ? cargoStats.turnMultiplier : 1f;
+
         float controlFactor = isGrounded ? 1f : stats.airControl;
-        float turnAmount = moveInput.x * stats.turnRate * controlFactor * Time.fixedDeltaTime;
+        float turnAmount = moveInput.x * (stats.turnRate * turnMult) * controlFactor * Time.fixedDeltaTime;
         Quaternion turnRotation = Quaternion.Euler(0f, turnAmount, 0f);
         rb.MoveRotation(rb.rotation * turnRotation);
     }
@@ -144,11 +159,37 @@ public class DroneController : MonoBehaviour
     {
         if (visuals == null) return;
 
-        // Roll on turn and pitch slightly on forward/back movement
         float targetRoll = -moveInput.x * stats.tiltAngle;
         float targetPitch = moveInput.y * (stats.tiltAngle * 0.6f);
         Quaternion targetRot = Quaternion.Euler(targetPitch, 0f, targetRoll);
 
         visuals.localRotation = Quaternion.Slerp(visuals.localRotation, targetRot, 10f * Time.deltaTime);
+    }
+
+    private void OnCollisionEnter(Collision collision)
+    {
+        if (cargoLink == null || !cargoLink.HasCargo) return;
+
+        float maxNormalSpeed = 0f;
+        for (int i = 0; i < collision.contactCount; i++)
+        {
+            ContactPoint contact = collision.GetContact(i);
+            float normalSpeed = Mathf.Abs(Vector3.Dot(collision.relativeVelocity, contact.normal));
+            if (normalSpeed > maxNormalSpeed)
+            {
+                maxNormalSpeed = normalSpeed;
+            }
+        }
+
+        cargoLink.CurrentCargo.ApplyDroneImpact(maxNormalSpeed);
+    }
+
+    private CargoStats GetActiveCargoStats()
+    {
+        if (cargoLink != null && cargoLink.HasCargo)
+        {
+            return cargoLink.CurrentCargo.Stats;
+        }
+        return null;
     }
 }
